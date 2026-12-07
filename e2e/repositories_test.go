@@ -131,6 +131,35 @@ func TestAddRepoFromRemoteURL(t *testing.T) {
 	}
 }
 
+func TestRepeatedRepoFlagsAddUp(t *testing.T) {
+	env := newEnv(t)
+	for _, name := range []string{"svc-auth", "svc-api", "svc-gateway", "svc-worker", "svc-web"} {
+		env.createRepo(name)
+	}
+	env.init()
+
+	env.mustGW("create", "test-ws", "--branch", "feat/e2e", "-r", "svc-auth", "-r", "svc-web")
+	for _, name := range []string{"svc-auth", "svc-web"} {
+		env.requireExists(env.worktree("test-ws", name))
+	}
+
+	env.mustGW("add-repo", "test-ws", "-r", "svc-api", "-r", " svc-gateway, svc-worker ")
+	for _, name := range []string{"svc-api", "svc-gateway", "svc-worker"} {
+		env.requireExists(env.worktree("test-ws", name))
+	}
+	if got := len(env.showWorkspace("test-ws").Repos); got != 5 {
+		t.Fatalf("expected 5 repos after add-repo, got %d", got)
+	}
+
+	env.mustGW("remove-repo", "test-ws", "-r", "svc-api", "-r", " svc-gateway, svc-worker ", "--force")
+	for _, name := range []string{"svc-api", "svc-gateway", "svc-worker"} {
+		env.requireMissing(env.worktree("test-ws", name))
+	}
+	if got := len(env.showWorkspace("test-ws").Repos); got != 2 {
+		t.Fatalf("expected 2 repos after remove-repo, got %d", got)
+	}
+}
+
 func TestAddRepoFromHTTPSRemote(t *testing.T) {
 	if os.Getenv("GROVE_EXTERNAL_E2E") != "1" {
 		t.Skip("set GROVE_EXTERNAL_E2E=1 to run the public HTTPS clone check")
