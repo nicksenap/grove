@@ -122,6 +122,23 @@ func TestCreateBranchWithStartPoint(t *testing.T) {
 	}
 }
 
+func TestCreateBranchDoesNotTrackStartPoint(t *testing.T) {
+	repo := initTestRepo(t)
+	branch := currentBranch(t, repo)
+	// Explicit, so the test does not depend on the user's git configuration.
+	run(t, repo, "git", "config", "branch.autoSetupMerge", "true")
+
+	if err := CreateBranch(repo, "feat/no-upstream", "origin/"+branch); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "feat/no-upstream@{upstream}")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("new branch inherited upstream %s", strings.TrimSpace(string(out)))
+	}
+}
+
 func TestWorktreeAddAndRemove(t *testing.T) {
 	repo := initTestRepo(t)
 

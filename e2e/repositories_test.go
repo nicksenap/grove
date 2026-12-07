@@ -131,6 +131,31 @@ func TestAddRepoFromRemoteURL(t *testing.T) {
 	}
 }
 
+func TestNewWorkspaceBranchCannotPushToBase(t *testing.T) {
+	env := newEnv(t)
+	auth := env.createRepoWithHistory("svc-auth", 1)
+	api := env.createRepoWithHistory("svc-api", 1)
+	base := env.currentBranch(auth)
+	env.init()
+	env.mustGW("create", "new-ws", "--repos", "svc-auth", "--branch", "feat/new")
+	env.mustGW("add-repo", "new-ws", "--repos", "svc-api")
+
+	for name, source := range map[string]string{"svc-auth": auth, "svc-api": api} {
+		wt := env.worktree("new-ws", name)
+		if got := env.upstream(wt); got != "none" {
+			t.Fatalf("%s: new branch should have no upstream, got %s", name, got)
+		}
+		baseTip := strings.TrimSpace(env.git(source, "rev-parse", "origin/"+base))
+		env.git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+		// A plain push with push.default=upstream follows the branch's upstream.
+		_, _ = env.gitAllowFail(wt, "-c", "push.default=upstream", "push", "-q")
+		env.git(source, "fetch", "-q", "origin")
+		if got := strings.TrimSpace(env.git(source, "rev-parse", "origin/"+base)); got != baseTip {
+			t.Fatalf("%s: a plain push moved %s from %s to %s", name, base, baseTip, got)
+		}
+	}
+}
+
 func TestRepeatedRepoFlagsAddUp(t *testing.T) {
 	env := newEnv(t)
 	for _, name := range []string{"svc-auth", "svc-api", "svc-gateway", "svc-worker", "svc-web"} {
