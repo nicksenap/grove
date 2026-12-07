@@ -36,6 +36,30 @@ func TestDeletePreservesBranchFlaggedInState(t *testing.T) {
 	}
 }
 
+func TestDeleteForceKeepsBaseBranch(t *testing.T) {
+	env := setupTestEnv(t)
+	api := env.createRepo("api")
+	base := env.run(api, "git", "symbolic-ref", "--short", "HEAD")
+	env.run(api, "git", "checkout", "-q", "--detach")
+	if err := env.createWorkspace("on-base", base, []string{"api"}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	ws, _ := env.svc.State.GetWorkspace("on-base")
+	env.run(ws.Repos[0].WorktreePath, "git", "commit", "-q", "--allow-empty", "-m", "unpushed work")
+	tip := env.run(ws.Repos[0].WorktreePath, "git", "rev-parse", "HEAD")
+
+	if err := env.svc.DeleteWithOptions("on-base", RemoveOptions{Force: true}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if got := env.run(api, "git", "rev-parse", "refs/heads/"+base); got != tip {
+		t.Fatalf("base branch %s should keep its tip %s, got %q", base, tip, got)
+	}
+	if saved, _ := env.svc.State.GetWorkspace("on-base"); saved != nil {
+		t.Fatal("workspace should be removed from state")
+	}
+}
+
 func TestDeleteSuccess(t *testing.T) {
 	env := setupTestEnv(t)
 	env.createRepo("api")
