@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/nicksenap/grove/internal/console"
@@ -58,8 +59,37 @@ func Load() (*models.Config, error) {
 	if cfg.WorkspaceDir == "" {
 		cfg.WorkspaceDir = DefaultWorkspaceDir
 	}
+	if cfg.StateDir == "" {
+		cfg.StateDir = GroveDir
+	}
+	if strings.HasPrefix(cfg.StateDir, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("resolving state directory: %w", err)
+		}
+		cfg.StateDir = filepath.Join(home, cfg.StateDir[2:])
+	}
+	// A relative path would resolve against the directory gw runs in,
+	// giving every directory its own state.
+	if !filepath.IsAbs(cfg.StateDir) {
+		return nil, fmt.Errorf("state_dir %q in %s must be an absolute path or begin with ~/", cfg.StateDir, ConfigPath)
+	}
 
 	return &cfg, nil
+}
+
+// StateDir returns the configured state directory, or GroveDir when there is
+// no config. A config that cannot be read is an error, not a reason to use
+// GroveDir: with state_dir set, GroveDir may hold stale records.
+func StateDir() (string, error) {
+	cfg, err := Load()
+	if err != nil {
+		return "", err
+	}
+	if cfg == nil {
+		return GroveDir, nil
+	}
+	return cfg.StateDir, nil
 }
 
 // RequireConfig loads config and exits if not initialized.

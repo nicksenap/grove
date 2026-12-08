@@ -64,6 +64,44 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestStateDirRoundTrip(t *testing.T) {
+	setupTestEnv(t)
+	if err := os.WriteFile(ConfigPath, []byte("state_dir = \"/var/lib/grove\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.StateDir != "/var/lib/grove" {
+		t.Errorf("state_dir = %q, want /var/lib/grove", cfg.StateDir)
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if loaded.StateDir != "/var/lib/grove" {
+		t.Errorf("state_dir after save = %q, want /var/lib/grove", loaded.StateDir)
+	}
+}
+
+func TestDefaultStateDir(t *testing.T) {
+	setupTestEnv(t)
+	if err := Save(&models.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StateDir != GroveDir {
+		t.Errorf("state_dir = %q, want %q", cfg.StateDir, GroveDir)
+	}
+}
+
 func TestSaveAndLoadWithPresets(t *testing.T) {
 	setupTestEnv(t)
 
