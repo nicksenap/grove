@@ -2,8 +2,8 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/nicksenap/grove/internal/gitops"
@@ -94,7 +94,11 @@ func branchCandidatesForRepo(repo BranchPruneRepo, inUse map[string]bool, opts B
 		// No origin/default branch: nothing to be merged into. Skip quietly.
 		return nil, nil
 	}
-	baseName := strings.TrimPrefix(base, "origin/")
+	// DeleteBranch keeps every base branch, so none of them is a candidate.
+	bases, err := gitops.BaseBranchNames(repo.Path)
+	if err != nil {
+		return nil, err
+	}
 
 	branches, err := gitops.LocalBranches(repo.Path)
 	if err != nil {
@@ -117,7 +121,7 @@ func branchCandidatesForRepo(repo BranchPruneRepo, inUse map[string]bool, opts B
 
 	var out []BranchCandidate
 	for _, b := range branches {
-		if b.Head || b.Name == baseName || checkedOut[b.Name] || inUse[b.Name] {
+		if b.Head || slices.Contains(bases, b.Name) || checkedOut[b.Name] || inUse[b.Name] {
 			continue
 		}
 		switch {

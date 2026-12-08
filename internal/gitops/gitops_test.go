@@ -1,9 +1,12 @@
 package gitops
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -847,8 +850,112 @@ func TestCheckBranchName(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"bad..name", "has space", "trailing/", "x.lock", "-dash"} {
-		if err := CheckBranchName(bad); err == nil {
-			t.Errorf("CheckBranchName(%q) = nil, want error", bad)
+		want := fmt.Sprintf("invalid branch name %q", bad)
+		if err := CheckBranchName(bad); err == nil || err.Error() != want {
+			t.Errorf("CheckBranchName(%q) = %v, want %s", bad, err, want)
 		}
+	}
+}
+
+func TestCheckBranchNameReportsGitFailure(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	err := CheckBranchName("feat-x")
+	var gitErr *GitError
+	if !errors.As(err, &gitErr) || strings.Contains(err.Error(), "invalid branch name") {
+		t.Fatalf("CheckBranchName without git = %v, want the git error", err)
+	}
+}
+
+func TestCheckBranchNameIgnoresWorkingDirectory(t *testing.T) {
+	repo := initTestRepo(t)
+	run(t, repo, "git", "checkout", "-q", "-b", "previous")
+	run(t, repo, "git", "checkout", "-q", "-")
+	t.Chdir(repo)
+	if err := CheckBranchName("@{-1}"); err == nil {
+		t.Error("CheckBranchName(@{-1}) inside a repository = nil, want error")
+	}
+
+	if runtime.GOOS == "windows" {
+		return // Windows cannot remove the working directory.
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckBranchName("feat-x"); err != nil {
+		t.Errorf("CheckBranchName from a deleted directory = %v, want nil", err)
+	}
+}
+
+func TestDeleteBranchKeepsOriginDefaultBranch(t *testing.T) {
+	repo := initTestRepo(t)
+	base := currentBranch(t, repo)
+	run(t, repo, "git", "checkout", "-q", "--detach")
+
+	err := DeleteBranch(repo, base, true)
+	if !errors.Is(err, ErrProtectedBranch) {
+		t.Fatalf("expected ErrProtectedBranch, got %v", err)
+	}
+	if !BranchExists(repo, base) {
+		t.Fatalf("base branch %s was deleted", base)
+	}
+}
+
+func TestDeleteBranchKeepsConfiguredBaseBranch(t *testing.T) {
+	repo := initTestRepo(t)
+	t.Cleanup(ClearGroveConfigCache)
+	ClearGroveConfigCache()
+	os.WriteFile(filepath.Join(repo, ".grove.toml"), []byte("base_branch = \"stage\"\n"), 0o644)
+	CreateBranch(repo, "stage", "")
+
+	err := DeleteBranch(repo, "stage", true)
+	if !errors.Is(err, ErrProtectedBranch) {
+		t.Fatalf("expected ErrProtectedBranch, got %v", err)
+	}
+	if !BranchExists(repo, "stage") {
+		t.Fatal("configured base branch stage was deleted")
+	}
+}
+
+// initLocalRepo creates a repository without a remote on the given branch.
+func initLocalRepo(t *testing.T, branch string) string {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "repo")
+	run(t, filepath.Dir(repo), "git", "init", "-q", "-b", branch, repo)
+	run(t, repo, "git", "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-q", "--allow-empty", "-m", "initial")
+	return repo
+}
+
+func TestDeleteBranchKeepsLocalBaseBranchWithoutRemote(t *testing.T) {
+	repo := initLocalRepo(t, "main")
+	run(t, repo, "git", "checkout", "-q", "--detach")
+	CreateBranch(repo, "feat/x", "")
+
+	if err := DeleteBranch(repo, "main", true); !errors.Is(err, ErrProtectedBranch) {
+		t.Fatalf("expected ErrProtectedBranch, got %v", err)
+	}
+	if !BranchExists(repo, "main") {
+		t.Fatal("local base branch main was deleted")
+	}
+	if err := DeleteBranch(repo, "feat/x", true); err != nil {
+		t.Fatalf("deleting a workspace branch: %v", err)
+	}
+}
+
+func TestDeleteBranchKeepsBranchWhenBaseUnresolved(t *testing.T) {
+	repo := initLocalRepo(t, "trunk")
+	CreateBranch(repo, "feat/x", "")
+
+	err := DeleteBranch(repo, "feat/x", true)
+	if !errors.Is(err, ErrProtectedBranch) {
+		t.Fatalf("expected ErrProtectedBranch, got %v", err)
+	}
+	if !BranchExists(repo, "feat/x") {
+		t.Fatal("branch was deleted although the base branch could not be resolved")
 	}
 }

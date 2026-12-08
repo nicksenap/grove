@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -196,14 +197,55 @@ func CreateBranch(repo, branch, startPoint string) error {
 	return err
 }
 
+// ErrProtectedBranch marks a branch that DeleteBranch kept instead of deleting.
+var ErrProtectedBranch = errors.New("branch kept")
+
 // DeleteBranch deletes a local branch. force uses -D instead of -d.
+// It never deletes the repository's base branch, and keeps every branch
+// when the base branch cannot be resolved.
 func DeleteBranch(repo, branch string, force bool) error {
+	bases, err := BaseBranchNames(repo)
+	if err != nil {
+		return fmt.Errorf("%w: cannot resolve the base branch of %s: %v", ErrProtectedBranch, repo, err)
+	}
+	if slices.Contains(bases, branch) {
+		return fmt.Errorf("%w: %s is the base branch of %s", ErrProtectedBranch, branch, repo)
+	}
 	flag := "-d"
 	if force {
 		flag = "-D"
 	}
-	_, err := runGit(repo, "branch", flag, branch)
+	_, err = runGit(repo, "branch", flag, branch)
 	return err
+}
+
+// BaseBranchNames returns the local names of every branch that may be the base:
+// .grove.toml base_branch and origin's default branch, or, without either,
+// a local main or master. DeleteBranch keeps all of them.
+func BaseBranchNames(repo string) ([]string, error) {
+	cfg, err := ReadGroveConfig(repo)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	if cfg != nil && cfg.BaseBranch != "" {
+		names = append(names, cfg.BaseBranch)
+	}
+	if branch, err := DefaultBranch(repo); err == nil {
+		names = append(names, branch)
+	}
+	if len(names) > 0 {
+		return names, nil
+	}
+	for _, candidate := range []string{"main", "master"} {
+		if BranchExists(repo, candidate) {
+			names = append(names, candidate)
+		}
+	}
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no base_branch in .grove.toml, no origin default branch and no local main or master")
+	}
+	return names, nil
 }
 
 // WorktreeAdd creates a worktree for the given branch.
@@ -729,13 +771,20 @@ func FetchPrune(repo string) error {
 }
 
 // CheckBranchName reports whether name is a valid git branch name, using
-// `git check-ref-format --branch`. It needs no repository.
+// `git check-ref-format --branch`. It needs no repository, and runs in /
+// because git reads the working directory: a deleted one makes git fail, and
+// inside a repository git expands @{-N} to a real branch.
 func CheckBranchName(name string) error {
 	if strings.HasPrefix(name, "-") {
 		return fmt.Errorf("invalid branch name %q", name)
 	}
-	if _, err := runGit("", "check-ref-format", "--branch", name); err != nil {
+	out, err := runGit(string(filepath.Separator), "check-ref-format", "--branch", name)
+	if err == nil {
+		return nil
+	}
+	// git exits 128 for an invalid name and when it cannot run at all; only its message tells them apart.
+	if strings.Contains(out, "is not a valid branch name") {
 		return fmt.Errorf("invalid branch name %q", name)
 	}
-	return nil
+	return fmt.Errorf("checking branch name %q: %w", name, err)
 }

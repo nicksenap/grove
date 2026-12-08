@@ -251,6 +251,10 @@ func (s *Service) deleteBranch(repo models.RepoWorktree, force bool) {
 		return
 	}
 	if err := gitops.DeleteBranch(repo.SourceRepo, repo.Branch, force); err != nil {
+		if errors.Is(err, gitops.ErrProtectedBranch) {
+			logging.Info("keeping branch %q in %s: %s", repo.Branch, repo.RepoName, err)
+			return
+		}
 		logging.Warn("failed to delete branch %q in %s: %s", repo.Branch, repo.RepoName, err)
 		console.Warningf("%s: failed to delete branch %s: %s", repo.RepoName, repo.Branch, err)
 		return
