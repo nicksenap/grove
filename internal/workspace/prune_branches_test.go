@@ -78,3 +78,23 @@ func TestBranchPruneCandidatesSkipsBranchesReferencedByState(t *testing.T) {
 		t.Fatalf("candidates = %+v errs = %v", got, errs)
 	}
 }
+
+func TestBranchPruneCandidatesSkipsEveryBaseBranch(t *testing.T) {
+	env := setupTestEnv(t)
+	repo := env.createRepoWithRemote("api")
+	defaultBranch := env.run(repo, "git", "branch", "--show-current")
+	// base_branch differs from origin's default branch, which is merged into it and unused.
+	env.run(repo, "git", "checkout", "-q", "-b", "stage")
+	env.run(repo, "git", "push", "-q", "origin", "stage")
+	os.WriteFile(filepath.Join(repo, ".grove.toml"), []byte("base_branch = \"stage\"\n"), 0o644)
+
+	got, errs := BranchPruneCandidates([]BranchPruneRepo{{Name: "api", Path: repo}}, nil, BranchPruneOptions{})
+	if len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	for _, c := range got {
+		if c.Branch == defaultBranch || c.Branch == "stage" {
+			t.Errorf("base branch %s offered for pruning", c.Branch)
+		}
+	}
+}

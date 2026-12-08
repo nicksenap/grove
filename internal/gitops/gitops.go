@@ -204,7 +204,7 @@ var ErrProtectedBranch = errors.New("branch kept")
 // It never deletes the repository's base branch, and keeps every branch
 // when the base branch cannot be resolved.
 func DeleteBranch(repo, branch string, force bool) error {
-	bases, err := baseBranchNames(repo)
+	bases, err := BaseBranchNames(repo)
 	if err != nil {
 		return fmt.Errorf("%w: cannot resolve the base branch of %s: %v", ErrProtectedBranch, repo, err)
 	}
@@ -219,10 +219,10 @@ func DeleteBranch(repo, branch string, force bool) error {
 	return err
 }
 
-// baseBranchNames returns the local names of every branch that may be the base:
+// BaseBranchNames returns the local names of every branch that may be the base:
 // .grove.toml base_branch and origin's default branch, or, without either,
-// a local main or master.
-func baseBranchNames(repo string) ([]string, error) {
+// a local main or master. DeleteBranch keeps all of them.
+func BaseBranchNames(repo string) ([]string, error) {
 	cfg, err := ReadGroveConfig(repo)
 	if err != nil {
 		return nil, err
