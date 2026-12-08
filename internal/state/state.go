@@ -182,18 +182,39 @@ func (s *Store) FindWorkspaceByPath(path string) (*models.Workspace, error) {
 var cachedStore *Store
 var cachedStoreDir string
 
-func defaultStore() *Store {
+func defaultStore() (*Store, error) {
 	// Re-create if the configured state directory changed.
-	dir := config.StateDir()
+	dir, err := config.StateDir()
+	if err != nil {
+		return nil, err
+	}
 	if cachedStore == nil || cachedStoreDir != dir {
 		cachedStore = NewStore(dir)
 		cachedStoreDir = dir
 	}
-	return cachedStore
+	return cachedStore, nil
 }
 
-func Load() ([]models.Workspace, error)                   { return defaultStore().Load() }
-func GetWorkspace(name string) (*models.Workspace, error) { return defaultStore().GetWorkspace(name) }
+func Load() ([]models.Workspace, error) {
+	store, err := defaultStore()
+	if err != nil {
+		return nil, err
+	}
+	return store.Load()
+}
+
+func GetWorkspace(name string) (*models.Workspace, error) {
+	store, err := defaultStore()
+	if err != nil {
+		return nil, err
+	}
+	return store.GetWorkspace(name)
+}
+
 func FindWorkspaceByPath(path string) (*models.Workspace, error) {
-	return defaultStore().FindWorkspaceByPath(path)
+	store, err := defaultStore()
+	if err != nil {
+		return nil, err
+	}
+	return store.FindWorkspaceByPath(path)
 }

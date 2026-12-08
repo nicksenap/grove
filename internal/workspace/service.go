@@ -6,6 +6,7 @@ import (
 	"syscall"
 
 	"github.com/nicksenap/grove/internal/config"
+	"github.com/nicksenap/grove/internal/console"
 	"github.com/nicksenap/grove/internal/gitops"
 	"github.com/nicksenap/grove/internal/state"
 	"github.com/nicksenap/grove/internal/stats"
@@ -30,7 +31,14 @@ type Service struct {
 func NewService() *Service {
 	wsDir := config.DefaultWorkspaceDir
 	stateDir := config.GroveDir
-	if cfg, err := config.Load(); err == nil && cfg != nil {
+	cfg, err := config.Load()
+	if err != nil {
+		// Never fall back to the default state directory on an unreadable
+		// config: with state_dir set, it may hold stale records.
+		console.Error(err.Error())
+		os.Exit(1)
+	}
+	if cfg != nil {
 		wsDir = cfg.WorkspaceDir
 		stateDir = cfg.StateDir
 	}
