@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.1.22
+
+### Features
+
+- New top-level `state_dir` setting in `~/.grove/config.toml` keeps `state.json` and `state.lock` outside the configuration directory, so the config directory can be read-only. It defaults to `~/.grove`, accepts paths beginning with `~/`, and must be absolute. `GROVE_STATE` follows it.
+
+### Fixes
+
+- New workspace branches no longer track the base branch as their upstream. Before, with `push.default=upstream` a plain `git push` from a new workspace pushed to `main`, and `git status` compared against `main` instead of the branch's own remote. `--track` still sets the upstream of an existing remote branch.
+- `gw delete` and `gw remove-repo -f` never delete a repository's base branch (`base_branch` from `.grove.toml`, origin's default branch, or a local `main`/`master`). Before, a workspace created on the base branch could delete it from the source repository and lose unpushed commits. `gw prune` no longer offers base branches either.
+- Repeated `-r` flags on `gw create`, `gw add-repo` and `gw remove-repo` now add up; before, `-r a -r b` silently dropped `a`. Comma-separated values still work.
+- Branch name validation no longer depends on the current directory: it no longer rejects valid `resolve_branch` output when run from a deleted directory, and no longer accepts `@{-1}` inside a repository.
+- An unreadable config now stops commands with the config error instead of falling back to `~/.grove/state.json`.
+
+### Maintenance
+
+- Bumped `golang.org/x/sys` (0.50.0 → 0.51.0).
+
 ## v1.1.21
 
 ### Features
