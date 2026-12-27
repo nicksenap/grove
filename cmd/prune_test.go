@@ -141,6 +141,8 @@ func TestParseMinAge(t *testing.T) {
 		"2w":  14 * 24 * time.Hour,
 		"0d":  0,
 		"14":  14 * 24 * time.Hour,
+		// The longest age time.Duration can hold.
+		"106751d": 106751 * 24 * time.Hour,
 	}
 	for in, want := range cases {
 		got, err := parseMinAge(in)
@@ -148,7 +150,9 @@ func TestParseMinAge(t *testing.T) {
 			t.Errorf("parseMinAge(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "-1d", "-1", "7x", "d", "abc"} {
+	for _, bad := range []string{"", "-1d", "-1", "7x", "d", "abc",
+		// These overflow time.Duration; a wrapped negative age would match every workspace.
+		"106752d", "200000d", "200000", "15251w", "2562048h"} {
 		if _, err := parseMinAge(bad); err == nil {
 			t.Errorf("parseMinAge(%q) should fail", bad)
 		}

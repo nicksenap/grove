@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -56,7 +57,7 @@ type pruneCandidate struct {
 
 // parseMinAge parses a --min-age value such as "12h", "7d", or "2w". A bare
 // number is treated as days to preserve the original --min-age N behavior.
-// Negative values are rejected.
+// Negative values and values that overflow time.Duration are rejected.
 func parseMinAge(value string) (time.Duration, error) {
 	v := strings.TrimSpace(value)
 	if v == "" {
@@ -75,16 +76,22 @@ func parseMinAge(value string) (time.Duration, error) {
 	if num < 0 {
 		return 0, fmt.Errorf("--min-age must be >= 0")
 	}
+	var scale time.Duration
 	switch unit {
 	case 'h':
-		return time.Duration(num) * time.Hour, nil
+		scale = time.Hour
 	case 'd':
-		return time.Duration(num) * 24 * time.Hour, nil
+		scale = 24 * time.Hour
 	case 'w':
-		return time.Duration(num) * 7 * 24 * time.Hour, nil
+		scale = 7 * 24 * time.Hour
 	default:
 		return 0, fmt.Errorf("invalid --min-age %q: unit must be h, d, or w", value)
 	}
+	// Overflow would wrap to a negative age, which every workspace is older than.
+	if time.Duration(num) > math.MaxInt64/scale {
+		return 0, fmt.Errorf("invalid --min-age %q: too large", value)
+	}
+	return time.Duration(num) * scale, nil
 }
 
 // pruneCandidates returns workspaces older than minAge plus workspaces
