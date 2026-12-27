@@ -727,8 +727,10 @@ type LocalBranch struct {
 
 // LocalBranches lists local branches with upstream tracking state.
 func LocalBranches(repo string) ([]LocalBranch, error) {
+	// runGit trims the output, so each line ends in a "." to keep the last
+	// branch's trailing fields, which are blank unless it is checked out.
 	out, err := runGit(repo, "for-each-ref", "refs/heads",
-		"--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)%09%(HEAD)")
+		"--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)%09%(HEAD)%09.")
 	if err != nil {
 		return nil, err
 	}
@@ -738,7 +740,7 @@ func LocalBranches(repo string) ([]LocalBranch, error) {
 			continue
 		}
 		fields := strings.Split(line, "\t")
-		if len(fields) != 4 {
+		if len(fields) != 5 {
 			continue
 		}
 		branches = append(branches, LocalBranch{

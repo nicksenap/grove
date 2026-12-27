@@ -67,6 +67,21 @@ func TestBranchPruneCandidatesSelectsOnlyUnusedMergedOrGoneBranches(t *testing.T
 	}
 }
 
+// git lists branches by name, and a last line that ends in blank fields must survive.
+func TestBranchPruneCandidatesIncludesLastBranch(t *testing.T) {
+	env := setupTestEnv(t)
+	repo := env.createRepoWithRemote("api")
+	env.run(repo, "git", "branch", "zz-merged")
+
+	got, errs := BranchPruneCandidates([]BranchPruneRepo{{Name: "api", Path: repo}}, nil, BranchPruneOptions{})
+	if len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	if len(got) != 1 || got[0].Branch != "zz-merged" {
+		t.Fatalf("candidates = %+v, want zz-merged", got)
+	}
+}
+
 func TestBranchPruneCandidatesSkipsBranchesReferencedByState(t *testing.T) {
 	env := setupTestEnv(t)
 	repo := env.createRepoWithRemote("api")
