@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- A failed `gw delete` no longer breaks the workspace it puts back. Before, if one source repo was missing, git had already forgotten the worktrees of the other repos. Creating and deleting another workspace on the same branch then deleted that branch, with any unpushed commits. Now `gw delete`, `gw prune --yes` and `gw doctor --fix` check every source repo before changing anything, and drop worktree registrations only once the workspace is out of the state file.
+- Pickers keep the highlighted row on screen when search opens or the terminal shrinks.
+- Tables no longer run a few columns past the edge of the terminal.
+
 ## v1.1.22
 
 ### Features

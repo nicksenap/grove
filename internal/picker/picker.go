@@ -202,6 +202,7 @@ func (m *selectModel) applyWindowSize(msg WindowSizeMsg) {
 		available = 5
 	}
 	m.viewHeight = available
+	m.scrollToCursor()
 }
 
 func (m selectModel) handleKey(msg KeyMsg) (selectModel, bool) {

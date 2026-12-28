@@ -160,6 +160,21 @@ func TestAdaptiveWideTerminalUsesTabwriter(t *testing.T) {
 	}
 }
 
+func TestAdaptiveNeverExceedsTerminal(t *testing.T) {
+	for width := 24; width <= 80; width++ {
+		var buf bytes.Buffer
+		table := NewTable(&buf, []string{"Repo", "Branch", "↑↓", "Path"})
+		table.TermWidth = width
+		table.AddRow([]string{"api", "feat/long-branch", "0↑ 0↓", "~/repos/api"})
+		table.Render()
+		for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			if cl := cellLen(line); cl > width {
+				t.Errorf("width %d: line has %d visible chars (%q)", width, cl, line)
+			}
+		}
+	}
+}
+
 func TestAdaptiveVeryNarrowTerminal(t *testing.T) {
 	var buf bytes.Buffer
 	table := NewTable(&buf, []string{"Name", "Branch", "Repos", "Path", "Created"})

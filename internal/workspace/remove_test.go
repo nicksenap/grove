@@ -214,8 +214,8 @@ func TestDeleteRepairFailureIsReported(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	env.svc.PruneWorktree = func(repo string) error {
-		return fmt.Errorf("simulated prune failure")
+	env.svc.RemoveState = func(name string) error {
+		return fmt.Errorf("simulated state failure")
 	}
 	env.svc.RepairWorktree = func(repo, path string) error {
 		return fmt.Errorf("simulated repair failure")
@@ -254,27 +254,87 @@ func TestDoctorFixDoesNotDeleteTrashForMissingWorkspace(t *testing.T) {
 	}
 }
 
-func TestDeletePruneFailureRestoresPathAndState(t *testing.T) {
+func TestDeletePruneFailureIsAWarning(t *testing.T) {
+	readLog := setupLogging(t)
 	env := setupTestEnv(t)
-	env.createRepo("api")
-	if err := env.createWorkspace("failed-delete", "feat/failed-delete", []string{"api"}); err != nil {
+	repo := env.createRepo("api")
+	if err := env.createWorkspace("prune-ws", "feat/prune", []string{"api"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-
-	ws, _ := env.svc.State.GetWorkspace("failed-delete")
 	env.svc.PruneWorktree = func(repo string) error {
+		// By now the delete cannot be undone, so the record must be gone.
+		if saved, _ := env.svc.State.GetWorkspace("prune-ws"); saved != nil {
+			t.Error("worktrees must not be pruned while the workspace is still recorded")
+		}
 		return fmt.Errorf("simulated prune failure")
 	}
 
-	err := env.svc.Delete("failed-delete")
-	if err == nil || !strings.Contains(err.Error(), "api") {
-		t.Fatalf("expected repo-named prune error, got %v", err)
+	if err := env.svc.DeleteWithOptions("prune-ws", RemoveOptions{Force: true}); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
-	if _, err := os.Stat(ws.Repos[0].WorktreePath); err != nil {
-		t.Fatalf("worktree path should be restored: %v", err)
+	if log := readLog(); !strings.Contains(log, "simulated prune failure") {
+		t.Errorf("log should mention the prune failure, got:\n%s", log)
 	}
-	if saved, _ := env.svc.State.GetWorkspace("failed-delete"); saved == nil || len(saved.Repos) != 1 {
-		t.Fatal("failed repo should remain in state")
+	if !gitops.BranchExists(repo, "feat/prune") {
+		t.Error("git should refuse to delete a branch whose worktree is still registered")
+	}
+}
+
+// A failed delete must leave worktrees that git still knows. Otherwise nothing guards their
+// branches, and deleting another workspace on the same branch loses unpushed commits.
+func TestFailedDeleteKeepsWorktreesUsable(t *testing.T) {
+	failures := map[string]func(env *testEnv) (undo func()){
+		"source repo missing": func(env *testEnv) func() {
+			web := env.repoMap["web"]
+			if err := os.Rename(web, web+"-away"); err != nil {
+				t.Fatal(err)
+			}
+			return func() {
+				if err := os.Rename(web+"-away", web); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+		"state not writable": func(env *testEnv) func() {
+			env.svc.RemoveState = func(name string) error { return fmt.Errorf("simulated state failure") }
+			return func() { env.svc.RemoveState = nil }
+		},
+	}
+	for name, breakIt := range failures {
+		t.Run(name, func(t *testing.T) {
+			env := setupTestEnv(t)
+			api := env.createRepo("api")
+			env.createRepo("web")
+			if err := env.createWorkspace("first", "feat/x", []string{"api", "web"}); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			ws, _ := env.svc.State.GetWorkspace("first")
+			wt := ws.Repos[0].WorktreePath
+			env.run(wt, "git", "commit", "-q", "--allow-empty", "-m", "unpushed work")
+			tip := env.run(wt, "git", "rev-parse", "HEAD")
+
+			undo := breakIt(env)
+			if err := env.svc.DeleteWithOptions("first", RemoveOptions{Force: true}); err == nil {
+				t.Fatal("expected delete to fail")
+			}
+			undo()
+
+			if saved, _ := env.svc.State.GetWorkspace("first"); saved == nil {
+				t.Fatal("workspace should remain in state")
+			}
+			for _, r := range ws.Repos {
+				if err := preflightRemoval(r); err != nil {
+					t.Errorf("%s is no longer a healthy worktree: %v", r.RepoName, err)
+				}
+			}
+			if err := env.createWorkspace("second", "feat/x", []string{"api"}); err == nil {
+				t.Error("the branch should still be in use by the first workspace")
+				_ = env.svc.DeleteWithOptions("second", RemoveOptions{Force: true})
+			}
+			if got := env.run(api, "git", "rev-parse", "feat/x"); got != tip {
+				t.Errorf("feat/x = %q, want the unpushed commit %q", got, tip)
+			}
+		})
 	}
 }
 
