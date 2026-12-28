@@ -99,6 +99,25 @@ func TestModelFilterReducesList(t *testing.T) {
 	}
 }
 
+func TestModelKeepsCursorVisibleWhenViewShrinks(t *testing.T) {
+	choices := make([]string, 30)
+	for i := range choices {
+		choices[i] = fmt.Sprintf("item-%02d", i)
+	}
+	atEnd := func() selectModel {
+		return update(newSelectModel("Pick:", choices, false), resize(80, 20), key(KeyEnd))
+	}
+	for name, m := range map[string]selectModel{
+		"smaller terminal": update(atEnd(), resize(80, 12)),
+		// The search line takes a row, applied by the size check before the next draw.
+		"search opened": update(atEnd(), rune_('/'), resize(80, 20)),
+	} {
+		if !strings.Contains(m.View(), "item-29") {
+			t.Errorf("%s: the row under the cursor is off screen:\n%s", name, m.View())
+		}
+	}
+}
+
 func TestModelFilterNoMatches(t *testing.T) {
 	m := update(newSelectModel("Pick:", []string{"apple", "banana"}, false), rune_('/'), rune_('z'))
 

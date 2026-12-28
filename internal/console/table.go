@@ -76,12 +76,11 @@ func (t *Table) renderAdaptive(totalWidth int) {
 		}
 	}
 
-	// Total natural width including padding.
-	naturalTotal := 0
-	for _, w := range natural {
-		naturalTotal += w
+	// Total width as tabwriter lays it out: it pads every column but the last.
+	naturalTotal := natural[n-1]
+	for _, w := range natural[:n-1] {
+		naturalTotal += max(w+tabPadding, tabMinWidth)
 	}
-	naturalTotal += (n - 1) * padding
 
 	// If it fits, use tabwriter (looks best with elastic tabs).
 	if naturalTotal <= totalWidth {
@@ -213,9 +212,15 @@ func (t *Table) printRow(cells []string, widths []int, padding int) {
 	fmt.Fprintln(t.w, strings.TrimRight(strings.Join(parts, strings.Repeat(" ", padding)), " "))
 }
 
+// Column layout of renderTabwriter.
+const (
+	tabMinWidth = 6
+	tabPadding  = 3
+)
+
 // renderTabwriter uses the original elastic-tab approach (for wide terminals).
 func (t *Table) renderTabwriter() {
-	tw := tabwriter.NewWriter(t.w, 6, 4, 3, ' ', 0)
+	tw := tabwriter.NewWriter(t.w, tabMinWidth, 4, tabPadding, ' ', 0)
 	fmt.Fprintln(tw, strings.ToUpper(strings.Join(t.headers, "\t")))
 	for _, row := range t.rows {
 		cells := make([]string, len(t.headers))

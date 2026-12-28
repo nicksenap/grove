@@ -93,6 +93,9 @@ func (s *Service) deleteLocked(name string, opts RemoveOptions) (*models.Workspa
 	if err := preflightRemovals(ws.Repos, opts.Force); err != nil {
 		return nil, "", err
 	}
+	if err := checkSourceRepos(ws.Repos); err != nil {
+		return nil, "", err
+	}
 
 	logging.Info("deleting workspace %q", name)
 	original := *ws
@@ -110,21 +113,6 @@ func (s *Service) deleteLocked(name string, opts RemoveOptions) (*models.Workspa
 		}
 	}
 
-	var pruneErrs []error
-	for _, repo := range ws.Repos {
-		if err := s.pruneWorktree(repo.SourceRepo); err != nil {
-			pruneErrs = append(pruneErrs, fmt.Errorf("%s: pruning worktree: %w", repo.RepoName, err))
-		}
-	}
-	if len(pruneErrs) > 0 {
-		if trashPath != "" {
-			if restoreErr := s.restoreQuarantinedWorkspace(ws, trashPath); restoreErr != nil {
-				return nil, "", errors.Join(append(pruneErrs, restoreErr)...)
-			}
-		}
-		return nil, "", errors.Join(pruneErrs...)
-	}
-
 	if err := s.removeState(name); err != nil {
 		if trashPath != "" {
 			if restoreErr := s.restoreQuarantinedWorkspace(ws, trashPath); restoreErr != nil {
@@ -134,7 +122,13 @@ func (s *Service) deleteLocked(name string, opts RemoveOptions) (*models.Workspa
 		return nil, "", err
 	}
 
+	// Git cannot bring a pruned worktree back, so prune only once nothing can
+	// fail and need the workspace restored.
 	for _, repo := range original.Repos {
+		if err := s.pruneWorktree(repo.SourceRepo); err != nil {
+			logging.Warn("failed to prune worktree of %s: %s", repo.RepoName, err)
+			console.Warningf("%s: failed to prune worktree: %s", repo.RepoName, err)
+		}
 		s.deleteBranch(repo, opts.Force)
 	}
 	return &original, trashPath, nil
@@ -270,6 +264,19 @@ func preflightRemovals(repos []models.RepoWorktree, force bool) error {
 	for _, repo := range repos {
 		if err := preflightRemoval(repo); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", repo.RepoName, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// checkSourceRepos fails when git cannot read the worktrees of a source repo, for
+// example because the repo has moved. Its worktree and branch could not be
+// cleaned up, so a delete must stop before it changes anything.
+func checkSourceRepos(repos []models.RepoWorktree) error {
+	var errs []error
+	for _, repo := range repos {
+		if _, err := gitops.WorktreeList(repo.SourceRepo); err != nil {
+			errs = append(errs, fmt.Errorf("%s: reading worktree registration: %w", repo.RepoName, err))
 		}
 	}
 	return errors.Join(errs...)
